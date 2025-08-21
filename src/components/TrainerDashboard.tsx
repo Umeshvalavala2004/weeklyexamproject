@@ -7,6 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '../contexts/AuthContext';
+import { db } from '../lib/firebase';
+import { useExam } from '../contexts/ExamContext';
+import { toast } from 'sonner';
 import { 
   Upload, 
   Clock, 
@@ -22,6 +25,10 @@ import {
 
 const TrainerDashboard = () => {
   const { currentUser, logout } = useAuth();
+  const { setExamConfig } = useExam();
+  const [saving, setSaving] = useState(false);
+  const [saveProgress, setSaveProgress] = useState("");
+  const [links, setLinks] = useState<string[]>([""]); // OneDrive/SharePoint links
   const [examData, setExamData] = useState({
     title: '',
     instructions: '',
@@ -29,19 +36,90 @@ const TrainerDashboard = () => {
     questionSets: [] as File[]
   });
 
-  const handleFileUpload = (files: FileList | null) => {
-    if (files) {
-      const newFiles = Array.from(files).slice(0, 4); // Limit to 4 files
-      setExamData(prev => ({
-        ...prev,
-        questionSets: [...prev.questionSets, ...newFiles].slice(0, 4)
-      }));
+  const handleFileUpload = (_files: FileList | null) => {
+    // Deprecated: using OneDrive links now
+  };
+
+  const updateLink = (idx: number, value: string) => {
+    setLinks(prev => prev.map((l, i) => (i === idx ? value : l)));
+  };
+
+  const addLink = () => {
+    setLinks(prev => (prev.length >= 4 ? prev : [...prev, ""]));
+  };
+
+  const removeLink = (idx: number) => {
+    setLinks(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const isLikelyOneDrive = (url: string) => {
+    try {
+      const u = new URL(url.trim());
+      return (
+        u.hostname.endsWith('onedrive.live.com') ||
+        u.hostname.includes('.sharepoint.com') ||
+        u.hostname.includes('1drv.ms')
+      );
+    } catch {
+      return false;
     }
   };
 
-  const handleCreateExam = () => {
-    console.log('Creating exam:', examData);
-    // Here you would save to Firebase
+  const handleCreateExam = async () => {
+    const trimmed = links.map(l => l.trim()).filter(Boolean);
+    if (!examData.title || trimmed.length === 0) return;
+    setSaving(true);
+    setSaveProgress('Validating links...');
+    try {
+      const uploadedSets = [] as {
+        id: string;
+        name: string;
+        fileUrl: string;
+        fileName: string;
+        uploadedAt: string;
+      }[];
+      const invalid: string[] = [];
+      trimmed.forEach((url, idx) => {
+        if (isLikelyOneDrive(url)) {
+          uploadedSets.push({
+            id: `${uploadedSets.length + 1}`,
+            name: `Set ${idx + 1}`,
+            fileUrl: url,
+            fileName: `Link ${idx + 1}`,
+            uploadedAt: new Date().toISOString(),
+          });
+        } else {
+          invalid.push(url);
+        }
+      });
+      if (uploadedSets.length === 0) {
+        setSaveProgress('');
+        return toast.error('No valid OneDrive/SharePoint links provided');
+      }
+      if (invalid.length) {
+        toast.warning(`Some links look invalid (not OneDrive/SharePoint):\n${invalid.join('\n')}`);
+      }
+
+      const payload = {
+        title: examData.title,
+        instructions: examData.instructions,
+        duration: examData.duration,
+        questionSets: uploadedSets,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setSaveProgress('Saving exam configuration to Firestore...');
+      await db.collection('exams').doc('active').set(payload);
+      setExamConfig(payload);
+      toast.success('Exam configuration saved');
+      setSaveProgress('');
+    } catch (e: any) {
+      console.error('Failed to save exam configuration:', e);
+      const msg = typeof e?.message === 'string' ? e.message : 'Unknown error';
+      toast.error(`Save failed: ${msg}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -138,65 +216,41 @@ const TrainerDashboard = () => {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Upload className="w-5 h-5" />
-                    Question Sets
+                    Question Paper Links (OneDrive/SharePoint)
                   </CardTitle>
                   <CardDescription>
-                    Upload up to 4 different question paper sets
+                    Add up to 4 share links to your question papers
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="border-2 border-dashed border-border rounded-lg p-6 text-center">
-                    <Upload className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                    <Label htmlFor="questionSets" className="cursor-pointer">
-                      <span className="text-primary hover:text-primary-hover font-medium">
-                        Click to upload files
-                      </span>
-                      <span className="text-muted-foreground"> or drag and drop</span>
-                    </Label>
-                    <Input
-                      id="questionSets"
-                      type="file"
-                      multiple
-                      accept=".pdf,.doc,.docx"
-                      className="hidden"
-                      onChange={(e) => handleFileUpload(e.target.files)}
-                    />
-                    <p className="text-sm text-muted-foreground mt-2">
-                      PDF, DOC files up to 10MB each
-                    </p>
+                  <div className="space-y-2">
+                    <Label>OneDrive/SharePoint Links ({links.length}/4)</Label>
+                    {links.map((link, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <Input
+                          placeholder="https://... (onedrive/sharepoint link)"
+                          value={link}
+                          onChange={(e) => updateLink(idx, e.target.value)}
+                          className="flex-1"
+                        />
+                        {links.length > 1 && (
+                          <Button size="sm" variant="ghost" onClick={() => removeLink(idx)}>Remove</Button>
+                        )}
+                      </div>
+                    ))}
+                    {links.length < 4 && (
+                      <Button size="sm" variant="outline" onClick={addLink}>+ Add link</Button>
+                    )}
+                    <p className="text-xs text-muted-foreground">Links should be viewable by anyone with the link.</p>
                   </div>
-
-                  {examData.questionSets.length > 0 && (
-                    <div className="space-y-2">
-                      <Label>Uploaded Files ({examData.questionSets.length}/4)</Label>
-                      {examData.questionSets.map((file, index) => (
-                        <div key={index} className="flex items-center gap-2 p-2 bg-muted rounded">
-                          <FileText className="w-4 h-4" />
-                          <span className="text-sm flex-1">{file.name}</span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setExamData(prev => ({
-                                ...prev,
-                                questionSets: prev.questionSets.filter((_, i) => i !== index)
-                              }));
-                            }}
-                          >
-                            Remove
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
 
                   <Button 
                     onClick={handleCreateExam} 
                     className="w-full gap-2"
-                    disabled={!examData.title || examData.questionSets.length === 0}
+                    disabled={saving || !examData.title || links.filter(l => l.trim()).length === 0}
                   >
                     <Play className="w-4 h-4" />
-                    Create & Launch Exam
+                    {saving ? (saveProgress || 'Saving...') : 'Save Exam Configuration'}
                   </Button>
                 </CardContent>
               </Card>

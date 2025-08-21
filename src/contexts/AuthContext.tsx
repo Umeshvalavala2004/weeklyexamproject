@@ -26,10 +26,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const result = await auth.signInWithEmailAndPassword(email, password);
+    const storedRole = localStorage.getItem('selectedRole');
+    const role = storedRole === 'trainer' || storedRole === 'intern'
+      ? (storedRole as 'trainer' | 'intern')
+      : (email.includes('trainer') ? 'trainer' : 'intern');
     const user: User = {
       id: result.user.uid,
-      email: result.user.email,
-      role: result.user.role,
+      email: result.user.email || email,
+      role,
       name: email.split('@')[0],
       createdAt: new Date()
     };

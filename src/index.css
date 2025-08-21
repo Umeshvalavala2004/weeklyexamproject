@@ -141,7 +141,7 @@
 
   /* Exam Interface */
   .exam-interface {
-    @apply h-screen flex flex-col bg-background overflow-hidden;
+    @apply min-h-screen flex flex-col bg-background overflow-x-auto overflow-y-auto;
   }
 }
 

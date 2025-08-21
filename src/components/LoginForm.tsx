@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '../contexts/AuthContext';
 import { Shield, User, GraduationCap } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 const LoginForm = () => {
   const [email, setEmail] = useState('');
@@ -14,6 +15,7 @@ const LoginForm = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const { login } = useAuth();
+  const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent, role: 'trainer' | 'intern') => {
     e.preventDefault();
@@ -21,8 +23,10 @@ const LoginForm = () => {
     setError('');
 
     try {
-      const loginEmail = role === 'trainer' ? `trainer.${email}` : `intern.${email}`;
-      await login(loginEmail, password);
+      // Persist selected role for the session so dashboards route correctly
+      localStorage.setItem('selectedRole', role);
+      await login(email, password);
+      navigate(role === 'trainer' ? '/trainer' : '/intern', { replace: true });
     } catch (err) {
       setError('Failed to log in. Please check your credentials.');
     } finally {
@@ -144,9 +148,7 @@ const LoginForm = () => {
               </TabsContent>
             </Tabs>
 
-            <div className="mt-6 text-center text-sm text-muted-foreground">
-              Demo credentials: Use any email with "trainer" or "intern" prefix
-            </div>
+            
           </CardContent>
         </Card>
       </div>
